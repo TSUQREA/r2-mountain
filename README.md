@@ -143,6 +143,8 @@ Open **接続設定** (Connection Settings) and choose **SMB** or **NFS 4.1**. E
 
 For SMB, enter the credentials. If you entered only a server address, choose **共有一覧を取得** (List Shares) and select a share. Turn on **Finder に表示** (Show in Finder), then choose **保存して Finder で開く** (Save and Open in Finder). The share opens in Finder and appears under Locations. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access.
 
+You can also select the saved share under **共有** (Shares) in the R2 Mountain sidebar and choose **Finder で開く** (Open in Finder) to view its files.
+
 Use Finder's **Keep Downloaded** for files or folders you need offline. Downloaded files remain available when disconnected, and edits sync when the NAS is reachable again. If the server's version has changed, the provider reports a sync error and keeps the local edits.
 
 For NFS, choose **保存して接続** (Save and Connect). The app verifies that the mount negotiated version 4.1.

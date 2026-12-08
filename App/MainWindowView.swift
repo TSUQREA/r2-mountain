@@ -7,16 +7,47 @@ struct MainWindowView: View {
   @ObservedObject var model: UploadViewModel
   @ObservedObject var browser: BrowserModel
   @ObservedObject private var finder = FileProviderDomains.shared
+  @ObservedObject private var smbFinder = SMBFinderDomains.shared
+  @AppStorage(ConnectionType.preferenceKey) private var savedType: ConnectionType = .r2
   @AppStorage("window.showsTransfers") private var showsTransfers = true
   @State private var showsNewFolder = false
+  @State private var selectedType: ConnectionType?
+
+  private var activeSMB: SMBConfiguration? {
+    guard !model.isConfigured || (selectedType ?? savedType) == .smb else { return nil }
+    return smbFinder.configuration
+  }
+
+  private var selection: Binding<SidebarDestination?> {
+    Binding {
+      if activeSMB != nil { return .smb }
+      return browser.isConnected ? .r2(browser.current) : nil
+    } set: { selection in
+      switch selection {
+      case .r2(let path):
+        selectedType = .r2
+        browser.open(path)
+      case .smb:
+        selectedType = .smb
+      case nil:
+        break
+      }
+    }
+  }
 
   var body: some View {
     NavigationSplitView {
-      SidebarView(model: model, browser: browser, finder: finder)
-        .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
+      SidebarView(
+        model: model, browser: browser, finder: finder,
+        smb: smbFinder.configuration, selection: selection
+      )
+      .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
     } detail: {
       Group {
-        if model.isConfigured {
+        if let activeSMB {
+          SMBShareView(configuration: activeSMB, finder: smbFinder)
+            .id(activeSMB.domainID)
+        } else if model.isConfigured {
           FolderBrowserView(model: model, browser: browser)
         } else {
           ContentUnavailableView {
@@ -31,11 +62,13 @@ struct MainWindowView: View {
         }
       }
       .navigationTitle(
-        browser.isConnected ? browser.displayName(of: browser.current) : "R2 Mountain"
+        activeSMB?.displayName
+          ?? (browser.isConnected ? browser.displayName(of: browser.current) : "R2 Mountain")
       )
       .navigationSubtitle(
-        browser.isConnected && !browser.current.isRoot
-          ? browser.displayPath(of: browser.current) : ""
+        activeSMB?.host
+          ?? (browser.isConnected && !browser.current.isRoot
+            ? browser.displayPath(of: browser.current) : "")
       )
     }
     .inspector(isPresented: $showsTransfers) {
@@ -44,12 +77,25 @@ struct MainWindowView: View {
     }
     .toolbar { toolbar }
     .frame(minWidth: 760, minHeight: 480)
+    .onChange(of: savedType) { _, _ in selectedType = nil }
     .onChange(of: model.jobs.count) { previous, count in
       if count > previous { showsTransfers = true }
     }
   }
 
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    if activeSMB == nil { r2Toolbar }
+    ToolbarItem(placement: .primaryAction) {
+      Button {
+        showsTransfers.toggle()
+      } label: {
+        TransfersToolbarLabel(summary: model.summary)
+      }
+      .help(showsTransfers ? "転送状況を隠す" : "転送状況を表示")
+    }
+  }
+
+  @ToolbarContentBuilder private var r2Toolbar: some ToolbarContent {
     ToolbarItemGroup(placement: .navigation) {
       Button(action: browser.goBack) { Label("戻る", systemImage: "chevron.backward") }
         .help("戻る")
@@ -86,14 +132,6 @@ struct MainWindowView: View {
       .keyboardShortcut("o", modifiers: .command)
     }
     ToolbarSpacer(.fixed, placement: .primaryAction)
-    ToolbarItem(placement: .primaryAction) {
-      Button {
-        showsTransfers.toggle()
-      } label: {
-        TransfersToolbarLabel(summary: model.summary)
-      }
-      .help(showsTransfers ? "転送状況を隠す" : "転送状況を表示")
-    }
   }
 }
 
@@ -125,10 +163,17 @@ private struct TransfersToolbarLabel: View {
 
 // MARK: - Sidebar
 
+private enum SidebarDestination: Hashable {
+  case r2(FolderPath)
+  case smb
+}
+
 private struct SidebarView: View {
   @ObservedObject var model: UploadViewModel
   @ObservedObject var browser: BrowserModel
   @ObservedObject var finder: FileProviderDomains
+  let smb: SMBConfiguration?
+  let selection: Binding<SidebarDestination?>
 
   var body: some View {
     List(selection: selection) {
@@ -150,6 +195,12 @@ private struct SidebarView: View {
           }
         }
       }
+      if let smb {
+        Section("共有") {
+          Label(smb.displayName, systemImage: "externaldrive.connected.to.line.below")
+            .tag(SidebarDestination.smb)
+        }
+      }
     }
     .listStyle(.sidebar)
     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -162,7 +213,7 @@ private struct SidebarView: View {
         .buttonStyle(.borderless)
         .keyboardShortcut(",", modifiers: .command)
         Spacer(minLength: 8)
-        if finder.status.isAvailableInFinder {
+        if selection.wrappedValue != .smb && finder.status.isAvailableInFinder {
           Button(action: openInFinder) {
             // The sidebar can be narrower than both labels.
             ViewThatFits(in: .horizontal) {
@@ -187,13 +238,6 @@ private struct SidebarView: View {
       }
     }
   }
-
-  private var selection: Binding<FolderPath?> {
-    Binding(
-      get: { browser.current },
-      set: { path in if let path { browser.open(path) } }
-    )
-  }
 }
 
 private struct SidebarFolderRow: View {
@@ -215,7 +259,55 @@ private struct SidebarFolderRow: View {
     } icon: {
       Image(systemName: systemImage).foregroundStyle(.secondary)
     }
-    .tag(path)
+    .tag(SidebarDestination.r2(path))
+  }
+}
+
+// MARK: - SMB share
+
+private struct SMBShareView: View {
+  let configuration: SMBConfiguration
+  @ObservedObject var finder: SMBFinderDomains
+  @State private var openError: String?
+
+  var body: some View {
+    ContentUnavailableView {
+      Label(configuration.displayName, systemImage: "externaldrive.connected.to.line.below")
+    } description: {
+      switch finder.status {
+      case .off where !finder.isEnabled:
+        Text("接続設定で「Finder に表示」をオンにすると、この共有を開けます。")
+      case .off, .enabling:
+        ProgressView().controlSize(.small)
+      case .on(userEnabled: false):
+        Text("システム設定で R2 Mountain の拡張機能をオンにしてください。")
+      case .on(userEnabled: true):
+        Text(openError ?? "Finder でファイルを開いたり、オフラインで使うファイルを選んだりできます。")
+      case .failed(let message):
+        Text(message)
+      }
+    } actions: {
+      if finder.status.isAvailableInFinder {
+        Button(action: openInFinder) {
+          Label("Finder で開く", systemImage: "finder")
+        }
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+      } else {
+        Button("接続設定…") { ApplicationWindows.shared.showSettings() }
+      }
+    }
+  }
+
+  private func openInFinder() {
+    Task {
+      openError = nil
+      do {
+        try await finder.openInFinder()
+      } catch {
+        openError = error.localizedDescription
+      }
+    }
   }
 }
 

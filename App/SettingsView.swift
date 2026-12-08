@@ -2,17 +2,19 @@ import AppKit
 import MountainCore
 import SwiftUI
 
-struct SettingsView: View {
-  private enum ConnectionType: String {
-    case r2
-    case smb
-    case nfs
-  }
+enum ConnectionType: String {
+  case r2
+  case smb
+  case nfs
 
+  static let preferenceKey = "connectionSettings.protocol"
+}
+
+struct SettingsView: View {
   @ObservedObject var model: UploadViewModel
   @ObservedObject private var finder = FileProviderDomains.shared
   @ObservedObject private var smbFinder = SMBFinderDomains.shared
-  @AppStorage("connectionSettings.protocol") private var savedType: ConnectionType = .r2
+  @AppStorage(ConnectionType.preferenceKey) private var savedType: ConnectionType = .r2
   @AppStorage("networkShare.lastAddress") private var legacyNetworkAddress = ""
   @AppStorage("networkShare.smbAddress") private var legacySMBAddress = ""
   @AppStorage("networkShare.nfsAddress") private var savedNFSAddress = ""
