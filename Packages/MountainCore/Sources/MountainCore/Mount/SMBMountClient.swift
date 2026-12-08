@@ -74,6 +74,37 @@ public actor SMBMountClient {
         "R2MountainSMB/\(configuration.domainID)", isDirectory: true)
   }
 
+  public static func availableShares(
+    on address: NetworkShareAddress, username: String, workgroup: String, password: String,
+    guest: Bool
+  ) async throws -> [String] {
+    guard address.shareProtocol == .smb, let host = address.address.host(percentEncoded: false)
+    else { throw NetworkShareAddress.AddressError.protocolMismatch }
+    let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
+    let workgroup = workgroup.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard guest || !username.isEmpty else { throw SMBError.credentialsRequired }
+    let server = SMB.Server(
+      host: host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+      port: address.address.port ?? 445)
+    let credentials = Self.credentials(
+      username: username, workgroup: workgroup, password: password, guest: guest)
+    let shares: [SMB.Share]
+    do {
+      shares = try await SMB.listShares(
+        server: server, credentials: credentials, configuration: SMB.Configuration(timeout: 15))
+    } catch let error as SMB.Error {
+      let failure = map(error, connecting: false)
+      if (failure as? SMBError) == .permissionDenied { throw SMBError.cannotListShares }
+      throw failure
+    }
+    let names = Set(
+      shares.filter { $0.kind == .diskTree }.map(\.name).filter {
+        (try? SMBConfiguration.checkName($0)) != nil
+      })
+    guard !names.isEmpty else { throw SMBError.noVisibleShares }
+    return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  }
+
   public func testConnection() async throws {
     try await withConnection { connection in
       _ = try await connection.listDirectory(at: self.configuration.rootPath)
@@ -516,10 +547,9 @@ public actor SMBMountClient {
     _ perform: (SMB.Connection) async throws -> Value
   ) async throws -> Value {
     let server = SMB.Server(host: configuration.host, port: configuration.port)
-    let credentials = SMB.Credentials(
-      user: configuration.guest ? "guest" : configuration.username,
-      password: configuration.guest ? "" : password,
-      domain: configuration.workgroup.isEmpty ? nil : configuration.workgroup)
+    let credentials = Self.credentials(
+      username: configuration.username, workgroup: configuration.workgroup, password: password,
+      guest: configuration.guest)
     let connection: SMB.Connection
     do {
       connection = try await SMB.connect(
@@ -533,6 +563,16 @@ public actor SMBMountClient {
     do { return try await perform(connection) } catch let error as SMB.Error {
       throw Self.map(error, connecting: false)
     }
+  }
+
+  private static func credentials(
+    username: String, workgroup: String, password: String, guest: Bool
+  )
+    -> SMB.Credentials
+  {
+    SMB.Credentials(
+      user: guest ? "guest" : username, password: guest ? "" : password,
+      domain: guest || workgroup.isEmpty ? nil : workgroup)
   }
 
   private static func map(_ error: SMB.Error, connecting: Bool) -> any Error {

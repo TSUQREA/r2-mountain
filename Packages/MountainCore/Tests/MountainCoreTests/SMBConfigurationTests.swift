@@ -4,6 +4,22 @@ import Testing
 @testable import MountainCore
 
 @Suite struct SMBConfigurationTests {
+  @Test func selectingAShareBuildsASafeURLAndKeepsThePort() throws {
+    let server = try NetworkShareAddress("nas.local:1445", using: .smb)
+    let address = try SMBConfiguration.address(on: server, selectingShare: "Space # Share")
+    #expect(address.absoluteString == "smb://nas.local:1445/Space%20%23%20Share")
+    let chosen = try SMBConfiguration(address.absoluteString, username: "user")
+    #expect(chosen.share == "Space # Share")
+    #expect(chosen.port == 1445)
+    #expect(throws: MountError.invalidName) {
+      try SMBConfiguration.address(on: server, selectingShare: "../other")
+    }
+    #expect(throws: NetworkShareAddress.AddressError.protocolMismatch) {
+      try SMBConfiguration.address(
+        on: NetworkShareAddress("nfs://nas.local"), selectingShare: "share")
+    }
+  }
+
   @Test func canonicalDomainIsScopedToTheShareAndAccount() throws {
     let first = try SMBConfiguration("smb://NAS.local:1445/team/shared", username: "alice")
     let sameHost = try SMBConfiguration("nas.local:1445/team/shared", username: "alice")

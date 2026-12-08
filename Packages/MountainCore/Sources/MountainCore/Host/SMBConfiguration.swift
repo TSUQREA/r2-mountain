@@ -38,6 +38,20 @@ public struct SMBConfiguration: Codable, Equatable, Sendable {
       && id.utf8.dropFirst(4).allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
 
+  public static func address(on server: NetworkShareAddress, selectingShare name: String) throws
+    -> URL
+  {
+    guard server.shareProtocol == .smb,
+      var components = URLComponents(url: server.address, resolvingAgainstBaseURL: false)
+    else { throw NetworkShareAddress.AddressError.protocolMismatch }
+    try checkName(name)
+    components.path = "/\(name)"
+    guard let address = components.url else {
+      throw NetworkShareAddress.AddressError.invalidAddress
+    }
+    return address
+  }
+
   public var domainID: String {
     let values = [host.lowercased(), String(port), share, rootPath, username, workgroup]
     let framed = values.map { "\($0.utf8.count):\($0)" }.joined()
@@ -60,6 +74,8 @@ public struct SMBConfiguration: Codable, Equatable, Sendable {
 
 public enum SMBError: LocalizedError, Equatable {
   case shareRequired
+  case noVisibleShares
+  case cannotListShares
   case credentialsRequired
   case unavailable
   case authenticationFailed
@@ -69,7 +85,11 @@ public enum SMBError: LocalizedError, Equatable {
   public var errorDescription: String? {
     switch self {
     case .shareRequired:
-      "サーバーのアドレスに続けて SMB の共有名を入力してください。"
+      "共有一覧から選ぶか、サーバーのアドレスに共有名を続けて入力してください。"
+    case .noVisibleShares:
+      "接続できる共有が一覧にありません。共有名が分かる場合はアドレスに続けて入力してください。"
+    case .cannotListShares:
+      "このアカウントでは共有一覧を取得できません。共有名をアドレスに続けて入力してください。"
     case .credentialsRequired:
       "SMB のユーザー名を入力するか、ゲストで接続してください。"
     case .unavailable:

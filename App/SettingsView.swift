@@ -24,6 +24,7 @@ struct SettingsView: View {
   @State private var smbUsername = ""
   @State private var smbWorkgroup = ""
   @State private var smbPassword = ""
+  @State private var smbShares: [String] = []
   @State private var showSMBInFinder = true
   @State private var nfsAddress = ""
   @State private var useGuest = false
@@ -68,14 +69,16 @@ struct SettingsView: View {
     .onDisappear {
       secret = ""
       smbPassword = ""
+      smbShares = []
     }
     .onChange(of: connectionType) { message = nil }
-    .onChange(of: smbAddress) { message = nil }
-    .onChange(of: smbUsername) { message = nil }
-    .onChange(of: smbWorkgroup) { message = nil }
+    .onChange(of: smbAddress) { resetShareList() }
+    .onChange(of: smbUsername) { resetShareList() }
+    .onChange(of: smbWorkgroup) { resetShareList() }
+    .onChange(of: smbPassword) { smbShares = [] }
     .onChange(of: showSMBInFinder) { message = nil }
     .onChange(of: nfsAddress) { message = nil }
-    .onChange(of: useGuest) { message = nil }
+    .onChange(of: useGuest) { resetShareList() }
     // A test result only describes the values it was run with.
     .onChange(of: draft) { model.clearConnectionResult() }
     .onChange(of: secret) { model.clearConnectionResult() }
@@ -118,10 +121,20 @@ struct SettingsView: View {
       } else {
         TextField(
           "サーバーアドレス", text: networkAddress,
-          prompt: Text(connectionType == .smb ? "nas.local/share" : "nas.local/export")
+          prompt: Text(connectionType == .smb ? "nas.local" : "nas.local/export")
         )
         .disabled(saving)
         if connectionType == .smb {
+          if !smbShares.isEmpty {
+            LabeledContent("共有") {
+              Menu("共有を選択…") {
+                ForEach(smbShares, id: \.self) { share in
+                  Button(share) { selectSMBShare(share) }
+                }
+              }
+              .disabled(saving)
+            }
+          }
           Toggle("ゲストで接続", isOn: $useGuest)
             .disabled(saving)
         }
@@ -136,7 +149,7 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
         }
       case .smb:
-        Text("サーバーに続けて SMB の共有名を入力してください。")
+        Text("サーバーのアドレスだけで共有一覧を取得できます。共有名が分かる場合は、アドレスに続けて入力してください。")
       case .nfs:
         Text("サーバーに続けて共有の公開パスを入力してください。")
       }
@@ -290,7 +303,7 @@ struct SettingsView: View {
         if saving {
           ProgressView().controlSize(.small)
         } else {
-          Text(connectionType == .nfs ? "保存して接続" : "保存")
+          Text(saveButtonTitle)
         }
       }
       .buttonStyle(.glassProminent)
@@ -302,6 +315,19 @@ struct SettingsView: View {
     .padding(.horizontal, 20)
     .padding(.bottom, 18)
     .padding(.top, 4)
+  }
+
+  private var saveButtonTitle: String {
+    switch connectionType {
+    case .r2: "保存"
+    case .nfs: "保存して接続"
+    case .smb: isSMBServerWithoutShare ? "共有一覧を取得" : "保存"
+    }
+  }
+
+  private var isSMBServerWithoutShare: Bool {
+    guard let address = try? NetworkShareAddress(smbAddress, using: .smb) else { return false }
+    return address.address.path(percentEncoded: false).split(separator: "/").isEmpty
   }
 
   private var canSave: Bool {
@@ -370,6 +396,7 @@ struct SettingsView: View {
 
   private func loadSettings() {
     guard !saving else { return }
+    smbShares = []
     connectionType = savedType
     draft = model.settings
     secret = ""
@@ -395,6 +422,20 @@ struct SettingsView: View {
       ? legacyNetworkAddress : savedNFSAddress
   }
 
+  private func resetShareList() {
+    smbShares = []
+    message = nil
+  }
+
+  private func selectSMBShare(_ share: String) {
+    do {
+      let server = try NetworkShareAddress(smbAddress, using: .smb)
+      smbAddress = try SMBConfiguration.address(on: server, selectingShare: share).absoluteString
+    } catch {
+      message = Feedback(text: error.localizedDescription, succeeded: false)
+    }
+  }
+
   private func save() {
     guard canSave else { return }
     let selectedType = connectionType
@@ -418,6 +459,14 @@ struct SettingsView: View {
           savedType = .r2
           message = Feedback(text: "保存しました。", succeeded: true)
         case .smb:
+          let endpoint = try NetworkShareAddress(smb.address, using: .smb)
+          if endpoint.address.path(percentEncoded: false).split(separator: "/").isEmpty {
+            let shares = try await SMBMountClient.availableShares(
+              on: endpoint, username: smb.username, workgroup: smb.workgroup,
+              password: smb.password, guest: smb.guest)
+            if smbPassword == smb.password && smbAddress == smb.address { smbShares = shares }
+            return
+          }
           let candidate = try SMBConfiguration(
             smb.address, username: smb.username, workgroup: smb.workgroup, guest: smb.guest)
           try await smbFinder.save(
