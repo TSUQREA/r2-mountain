@@ -95,14 +95,27 @@ It shows your bucket in the Finder sidebar, and you can also upload from the men
 You need macOS 26 or later, Xcode 27 (Swift 6), [just](https://github.com/casey/just), and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
+brew install just xcodegen
 git clone https://github.com/kandotrun/r2-mountain.git
 cd r2-mountain
+just test
+just build
+```
+
+`just build` produces an unsigned Debug app with the Finder extension embedded. Use `open` to check that the app launches.
+
+```sh
+open "build/unsigned/Build/Products/Debug/R2 Mountain.app"
+```
+
+To use the shared Keychain or mount a bucket in Finder, sign in to Xcode with the Apple Developer account that can provision the targets. Set `DEVELOPMENT_TEAM` in `project.yml`, then run the signed build.
+
+```sh
 just run
 ```
 
 > [!NOTE]
-> The Finder extension needs development signing. Set your signing team with `DEVELOPMENT_TEAM` in `project.yml`.
-> The first `just run` (`just build-signed`) registers this Mac as a device in your Apple Developer account so that automatic signing works.
+Automatic signing can register this Mac in your Apple Developer account. If you use a different team, use bundle IDs and an App Group that the team can provision for both targets.
 
 ### 2. Get an R2 API token
 
@@ -165,9 +178,15 @@ docs/           # Specs, implementation plans, validation log
 ```sh
 just test          # MountainCore unit tests (no credentials needed)
 just lint          # Static checks with swift format
+just build         # Unsigned Debug build, including the Finder extension
+just dmg           # Unsigned universal Release DMG
 just build-signed  # Build with development signing
 just run           # Build and launch
 ```
+
+`just dmg` creates `build/R2-Mountain-macos-universal-unsigned.dmg` for macOS 26 or later. The image contains the Release app and Finder extension for Apple Silicon and Intel. TSUQREA builds the same image on its macOS runners in its private [build repository](https://github.com/TSUQREA/r2-mountain-build/actions).
+
+For distribution, sign the Release app and Finder extension with Developer ID and provisioning profiles that authorize their shared Keychain access. Then package the signed app, sign the DMG, and notarize it. Users may need to enable the extension in System Settings.
 
 How to test against a real R2 bucket is in [Testing against real R2](docs/r2-integration-testing.md) (Japanese). Test objects go only under `s3-mountain-tests/`, and cleanup deletes only the keys the test created.
 
