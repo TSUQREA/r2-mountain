@@ -179,11 +179,14 @@ docs/           # Specs, implementation plans, validation log
 just test          # MountainCore unit tests (no credentials needed)
 just lint          # Static checks with swift format
 just build         # Unsigned Debug build, including the Finder extension
+just dmg           # Unsigned universal Release DMG
 just build-signed  # Build with development signing
 just run           # Build and launch
 ```
 
-The [macOS build workflow](.github/workflows/macos.yml) runs `just test` and `just build` on GitHub-hosted Apple Silicon with Xcode 27. It runs on pushes to `main` and on pull requests. In a new fork, enable the workflow in the **Actions** tab, where you can also run it manually. Download `R2-Mountain-macos-arm64-unsigned.zip` from a successful run. Development signing and a configured R2 bucket are required to verify Finder integration.
+`just dmg` creates `build/R2-Mountain-macos-universal-unsigned.dmg` for macOS 26 or later. The image contains the Release app and Finder extension for Apple Silicon and Intel. TSUQREA builds the same image on its macOS runners in its private [build repository](https://github.com/TSUQREA/r2-mountain-build/actions).
+
+For distribution, sign the Release app and Finder extension with Developer ID and provisioning profiles that authorize their shared Keychain access. Then package the signed app, sign the DMG, and notarize it. Users may need to enable the extension in System Settings.
 
 How to test against a real R2 bucket is in [Testing against real R2](docs/r2-integration-testing.md) (Japanese). Test objects go only under `s3-mountain-tests/`, and cleanup deletes only the keys the test created.
 

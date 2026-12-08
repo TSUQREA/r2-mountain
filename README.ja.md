@@ -179,11 +179,14 @@ docs/           # 仕様書、実装計画、検証記録
 just test          # MountainCore の単体テスト（認証情報は不要）
 just lint          # swift format による静的検査
 just build         # Finder 拡張機能を含む署名なしの Debug ビルド
+just dmg           # 署名なしのユニバーサル Release DMG
 just build-signed  # 開発用署名でビルド
 just run           # ビルドして起動
 ```
 
-[macOS ビルドのワークフロー](.github/workflows/macos.yml) は、GitHub が提供する Apple Silicon ランナーの Xcode 27 で `just test` と `just build` を実行します。`main` への push とプルリクエストが対象です。新しくフォークした場合は **Actions** タブでワークフローを有効にすると、同じ画面から手動でも実行できます。成功した実行結果から `R2-Mountain-macos-arm64-unsigned.zip` をダウンロードできます。Finder 連携の確認には開発用の署名と R2 の接続設定が必要です。
+`just dmg` は macOS 26 以降向けに `build/R2-Mountain-macos-universal-unsigned.dmg` を作成します。アプリ本体と Finder 拡張機能の両方が Apple Silicon と Intel に対応します。ツクリエの macOS ランナーでは、[非公開のビルド用リポジトリ](https://github.com/TSUQREA/r2-mountain-build/actions)で同じ DMG を作成します。
+
+配布する場合は、アプリ本体と Finder 拡張機能を Developer ID と共有 Keychain を許可するプロビジョニングプロファイルで署名します。そのアプリを DMG にまとめ、DMG に署名して Apple の公証を通します。Finder 拡張機能は、利用する Mac のシステム設定で有効化が必要な場合があります。
 
 実 R2 での検証の手順は [実 R2 の検証手順](docs/r2-integration-testing.md) にあります。テスト用のオブジェクトは `s3-mountain-tests/` の下だけに作り、作ったキーだけを片付けます。
 

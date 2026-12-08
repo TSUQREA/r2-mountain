@@ -22,6 +22,10 @@ build: generate
 build-signed: generate
     xcodebuild -project R2Mountain.xcodeproj -scheme R2Mountain -configuration Debug -derivedDataPath build/signed -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 
+dmg: generate
+    xcodebuild -project R2Mountain.xcodeproj -scheme R2Mountain -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/release CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO 'ARCHS=arm64 x86_64' build
+    bash scripts/package-dmg.sh "build/release/Build/Products/Release/R2 Mountain.app" build/R2-Mountain-macos-universal-unsigned.dmg
+
 run: build-signed
     open "build/signed/Build/Products/Debug/R2 Mountain.app"
 
