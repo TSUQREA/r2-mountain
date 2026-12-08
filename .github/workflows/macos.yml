@@ -1,0 +1,47 @@
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      ARTIFACT_NAME: R2-Mountain-macos-arm64-unsigned.zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          xcodebuild -version
+          swift --version
+          brew install just xcodegen
+
+      - name: Run unit tests
+        run: just test
+
+      - name: Build the app and Finder extension
+        run: just build
+
+      - name: Package the unsigned app
+        run: |
+          app='build/unsigned/Build/Products/Debug/R2 Mountain.app'
+          test -x "$app/Contents/MacOS/R2 Mountain"
+          test -x "$app/Contents/PlugIns/R2MountainFileProvider.appex/Contents/MacOS/R2MountainFileProvider"
+          ditto -c -k --keepParent "$app" "$ARTIFACT_NAME"
+
+      - name: Upload the app ZIP
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: ${{ env.ARTIFACT_NAME }}
+          archive: false
+          if-no-files-found: error

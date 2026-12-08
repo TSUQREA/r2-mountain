@@ -20,7 +20,7 @@ build: generate
     xcodebuild -project R2Mountain.xcodeproj -scheme R2Mountain -configuration Debug -derivedDataPath build/unsigned CODE_SIGNING_ALLOWED=NO build
 
 build-signed: generate
-    xcodebuild -project R2Mountain.xcodeproj -scheme R2Mountain -configuration Debug -derivedDataPath build/signed -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=UGNVGWZMAU build
+    xcodebuild -project R2Mountain.xcodeproj -scheme R2Mountain -configuration Debug -derivedDataPath build/signed -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
 
 run: build-signed
     open "build/signed/Build/Products/Debug/R2 Mountain.app"

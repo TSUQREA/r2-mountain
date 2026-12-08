@@ -95,14 +95,27 @@ Cloudflare R2 専用の macOS アプリです。<br>
 macOS 26 以降、Xcode 27（Swift 6）、[just](https://github.com/casey/just)、[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
 
 ```sh
+brew install just xcodegen
 git clone https://github.com/kandotrun/r2-mountain.git
 cd r2-mountain
+just test
+just build
+```
+
+`just build` は Finder 拡張機能を含む署名なしの Debug ビルドです。アプリの起動は次のコマンドで確認できます。
+
+```sh
+open "build/unsigned/Build/Products/Debug/R2 Mountain.app"
+```
+
+共有 Keychain を使う場合や、R2 バケットを Finder に表示する場合は、署名に使う Apple Developer アカウントで Xcode にサインインし、`project.yml` の `DEVELOPMENT_TEAM` を設定してから起動します。
+
+```sh
 just run
 ```
 
 > [!NOTE]
-> Finder 連携の拡張機能には開発用の署名が必要です。署名チームは `project.yml` の `DEVELOPMENT_TEAM` で指定します。
-> 初回の `just run`（`just build-signed`）は、自動署名のためにこの Mac を Apple Developer のデバイスとして登録します。
+自動署名では、この Mac が Apple Developer アカウントにデバイスとして登録される場合があります。別のチームを使う場合は、そのチームで設定できる Bundle ID と App Group をアプリ本体と Finder 拡張機能に指定してください。
 
 ### 2. R2 の API トークンを用意する
 
@@ -165,9 +178,12 @@ docs/           # 仕様書、実装計画、検証記録
 ```sh
 just test          # MountainCore の単体テスト（認証情報は不要）
 just lint          # swift format による静的検査
+just build         # Finder 拡張機能を含む署名なしの Debug ビルド
 just build-signed  # 開発用署名でビルド
 just run           # ビルドして起動
 ```
+
+[macOS ビルドのワークフロー](.github/workflows/macos.yml) は、GitHub が提供する Apple Silicon ランナーの Xcode 27 で `just test` と `just build` を実行します。`main` への push とプルリクエストが対象です。新しくフォークした場合は **Actions** タブでワークフローを有効にすると、同じ画面から手動でも実行できます。成功した実行結果から `R2-Mountain-macos-arm64-unsigned.zip` をダウンロードできます。Finder 連携の確認には開発用の署名と R2 の接続設定が必要です。
 
 実 R2 での検証の手順は [実 R2 の検証手順](docs/r2-integration-testing.md) にあります。テスト用のオブジェクトは `s3-mountain-tests/` の下だけに作り、作ったキーだけを片付けます。
 
