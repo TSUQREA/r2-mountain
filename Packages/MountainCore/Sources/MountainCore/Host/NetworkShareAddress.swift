@@ -11,6 +11,13 @@ public struct NetworkShareAddress: Sendable {
   public let shareProtocol: ShareProtocol
   public let nfsSourceName: String?
 
+  public init(_ text: String, using shareProtocol: ShareProtocol) throws {
+    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let share = try Self(text.contains("://") ? text : "\(shareProtocol.rawValue)://\(text)")
+    guard share.shareProtocol == shareProtocol else { throw AddressError.protocolMismatch }
+    self = share
+  }
+
   public init(_ text: String) throws {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !Self.containsControlCharacters(text),
@@ -61,6 +68,7 @@ public struct NetworkShareAddress: Sendable {
 
   public enum AddressError: LocalizedError, Equatable {
     case invalidAddress
+    case protocolMismatch
     case credentialsInAddress
     case optionsInAddress
 
@@ -68,6 +76,8 @@ public struct NetworkShareAddress: Sendable {
       switch self {
       case .invalidAddress:
         "smb:// または nfs:// で始まるアドレスを入力してください。"
+      case .protocolMismatch:
+        "選んだ接続方式に合うアドレスを入力してください。"
       case .credentialsInAddress:
         "ユーザー名とパスワードは、接続時に macOS の画面で入力してください。"
       case .optionsInAddress:

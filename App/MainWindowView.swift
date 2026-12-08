@@ -132,14 +132,6 @@ private struct SidebarView: View {
 
   var body: some View {
     List(selection: selection) {
-      Section("ネットワーク共有") {
-        Button {
-          ApplicationWindows.shared.showNetworkShare()
-        } label: {
-          Label("NAS に接続…", systemImage: "server.rack")
-        }
-        .buttonStyle(.plain)
-      }
       if browser.isConnected {
         Section("バケット") {
           SidebarFolderRow(

@@ -139,9 +139,9 @@ Debug builds use File Provider's Testing Mode, so you don't need to turn on the 
 
 ### Connect to a NAS
 
-Choose **NAS に接続…** (Connect to NAS) in the sidebar or the menu bar. Enter an address such as `smb://nas.local/share` for SMB or `nfs://nas.local/export` for NFS 4.1. Choose **接続して Finder で開く** (Connect and Open in Finder) to work with the share in Finder.
+Open **接続設定** (Connection Settings) and choose **SMB** or **NFS 4.1**. Enter an address such as `smb://nas.local/share` or `nfs://nas.local/export`. Choose **保存して接続** (Save and Connect) to open the share in Finder.
 
-macOS prompts for SMB credentials when required. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access. The app requests NFS 4.1 and verifies the negotiated version after mounting. It remembers the last address that connected successfully.
+macOS prompts for SMB credentials when required. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access. The app requests NFS 4.1 and verifies the negotiated version after mounting. It remembers the last successful address for each protocol.
 
 ## ⌨️ Keyboard shortcuts in the window
 

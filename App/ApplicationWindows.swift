@@ -7,7 +7,6 @@ final class ApplicationWindows: NSObject, NSWindowDelegate {
 
   private var mainWindow: NSWindow?
   private var settingsWindow: NSWindow?
-  private var networkShareWindow: NSWindow?
 
   func showMain(revealingTransfers: Bool = false) {
     if revealingTransfers { UserDefaults.standard.set(true, forKey: "window.showsTransfers") }
@@ -51,22 +50,6 @@ final class ApplicationWindows: NSObject, NSWindowDelegate {
       settingsWindow = window
     }
     present(settingsWindow)
-  }
-
-  func showNetworkShare() {
-    if networkShareWindow == nil {
-      let hosting = NSHostingController(rootView: NetworkShareView())
-      let window = NSWindow(contentViewController: hosting)
-      window.styleMask = [.titled, .closable, .miniaturizable]
-      window.title = "ネットワーク共有に接続"
-      window.identifier = NSUserInterfaceItemIdentifier("network-share")
-      window.isReleasedWhenClosed = false
-      window.tabbingMode = .disallowed
-      window.delegate = self
-      window.center()
-      networkShareWindow = window
-    }
-    present(networkShareWindow)
   }
 
   func windowWillClose(_ notification: Notification) {

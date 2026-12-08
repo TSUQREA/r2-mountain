@@ -56,9 +56,6 @@ struct MenuBarPanel: View {
             }
           }
         }
-        Button("NAS に接続…", systemImage: "server.rack") {
-          ApplicationWindows.shared.showNetworkShare()
-        }
         Button("接続設定…", systemImage: "gearshape") { ApplicationWindows.shared.showSettings() }
         Divider()
         Button("R2 Mountain を終了", systemImage: "power") { NSApp.terminate(nil) }

@@ -40,6 +40,17 @@ import Testing
     }
   }
 
+  @Test func theSelectedProtocolCompletesAnAddressWithoutAScheme() throws {
+    let smb = try NetworkShareAddress(" nas.local:1445/share ", using: .smb)
+    #expect(smb.address.absoluteString == "smb://nas.local:1445/share")
+    let nfs = try NetworkShareAddress("nas.local/export", using: .nfs)
+    #expect(nfs.address.absoluteString == "nfs://nas.local/export")
+    #expect(nfs.mountURL.query == "options=vers:4.1,retrycnt:0")
+    #expect(throws: NetworkShareAddress.AddressError.protocolMismatch) {
+      try NetworkShareAddress("smb://nas.local/share", using: .nfs)
+    }
+  }
+
   @Test(arguments: [
     "file:///tmp/test", "smb:///share", "smb://nas.local:65536/share", "nfs://nas.local/a%2500b",
   ])
