@@ -9,8 +9,16 @@ fi
 app=$1
 output=$2
 extension="$app/Contents/PlugIns/R2MountainFileProvider.appex"
-/usr/bin/lipo "$app/Contents/MacOS/R2 Mountain" -verify_arch arm64 x86_64
-/usr/bin/lipo "$extension/Contents/MacOS/R2MountainFileProvider" -verify_arch arm64 x86_64
+for executable in "$app/Contents/MacOS/R2 Mountain" "$extension/Contents/MacOS/R2MountainFileProvider"; do
+  architectures="$(/usr/bin/lipo -archs "$executable")"
+  case "$architectures" in
+    'arm64 x86_64'|'x86_64 arm64') ;;
+    *)
+      echo "Expected arm64 and x86_64 for $executable, found $architectures" >&2
+      exit 1
+      ;;
+  esac
+done
 
 output_dir="$(dirname "$output")"
 mkdir -p "$output_dir"
