@@ -22,6 +22,7 @@ struct SettingsView: View {
   @State private var connectionType: ConnectionType = .r2
   @State private var draft = SavedR2Settings.load()
   @State private var secret = ""
+  @State private var smbDraftID: String?
   @State private var smbAddress = ""
   @State private var smbUsername = ""
   @State private var smbWorkgroup = ""
@@ -33,6 +34,7 @@ struct SettingsView: View {
   @State private var message: Feedback?
   @State private var saving = false
   @State private var confirmDelete = false
+  @State private var confirmSMBRemoval = false
 
   private struct Feedback: Equatable {
     let text: String
@@ -55,6 +57,19 @@ struct SettingsView: View {
       } else if connectionType == .smb {
         if !useGuest { smbCredentials }
         smbFinderSettings
+        if let editingSMB {
+          Section {
+            Button("保存済みの共有を削除…", role: .destructive) { confirmSMBRemoval = true }
+              .disabled(saving)
+          }
+          .confirmationDialog(
+            "「\(editingSMB.configuration.displayName)」を削除しますか？", isPresented: $confirmSMBRemoval
+          ) {
+            Button("共有を削除", role: .destructive) { removeSMB(id: editingSMB.id) }
+          } message: {
+            Text("このMacの接続設定とFinderの登録を削除します。NAS上のファイルはそのままです。")
+          }
+        }
       }
     }
     .formStyle(.grouped)
@@ -121,6 +136,19 @@ struct SettingsView: View {
         }
         .disabled(model.hasPendingJobs)
       } else {
+        if connectionType == .smb, !smbFinder.shares.isEmpty {
+          Picker(
+            "保存済みの共有",
+            selection: Binding(get: { smbDraftID }, set: { selectSavedSMB(id: $0) })
+          ) {
+            Text("共有を追加…").tag(nil as String?)
+            ForEach(smbFinder.shares) { share in
+              Text("\(share.configuration.displayName) — \(share.configuration.host)")
+                .tag(Optional(share.id))
+            }
+          }
+          .disabled(saving)
+        }
         TextField(
           "サーバーアドレス", text: networkAddress,
           prompt: Text(connectionType == .smb ? "nas.local" : "nas.local/export")
@@ -164,7 +192,7 @@ struct SettingsView: View {
         .disabled(saving)
       SecureField(
         "パスワード", text: $smbPassword,
-        prompt: Text(isSavedSMBDestination ? "保存済み（変更するときだけ入力）" : "パスワード")
+        prompt: Text(savedSMBDestination != nil ? "保存済み（変更するときだけ入力）" : "パスワード")
       )
       .disabled(saving)
       TextField("ワークグループ", text: $smbWorkgroup, prompt: Text("省略可"))
@@ -176,12 +204,13 @@ struct SettingsView: View {
     Section {
       Toggle("Finder に表示", isOn: $showSMBInFinder)
         .disabled(saving)
-      if isSavedSMBDestination && showSMBInFinder == smbFinder.isEnabled {
-        LabeledContent("状態") { finderStatus(smbFinder.status, enabled: smbFinder.isEnabled) }
-        if smbFinder.status.isAvailableInFinder {
+      if let share = savedSMBDestination, showSMBInFinder == share.showInFinder {
+        let status = smbFinder.status(for: share.id)
+        LabeledContent("状態") { finderStatus(status, enabled: share.showInFinder) }
+        if status.isAvailableInFinder {
           Button("Finder で開く", systemImage: "finder") {
             Task {
-              do { try await smbFinder.openInFinder() } catch {
+              do { try await smbFinder.openInFinder(id: share.id) } catch {
                 message = Feedback(text: UploadViewModel.userMessage(for: error), succeeded: false)
               }
             }
@@ -197,12 +226,16 @@ struct SettingsView: View {
     }
   }
 
-  private var isSavedSMBDestination: Bool {
-    guard let current = smbFinder.configuration,
+  private var editingSMB: SMBFinderDomains.Share? {
+    smbFinder.shares.first { $0.id == smbDraftID }
+  }
+
+  private var savedSMBDestination: SMBFinderDomains.Share? {
+    guard
       let candidate = try? SMBConfiguration(
         smbAddress, username: smbUsername, workgroup: smbWorkgroup, guest: useGuest)
-    else { return false }
-    return current.domainID == candidate.domainID
+    else { return nil }
+    return smbFinder.shares.first { $0.id == candidate.domainID }
   }
 
   private var r2Credentials: some View {
@@ -324,11 +357,7 @@ struct SettingsView: View {
     case .r2: "保存"
     case .nfs: "保存して接続"
     case .smb:
-      if isSMBServerWithoutShare {
-        "共有一覧を取得"
-      } else {
-        showSMBInFinder ? "保存して Finder で開く" : "保存"
-      }
+      isSMBServerWithoutShare ? "共有一覧を取得" : "保存して一覧を開く"
     }
   }
 
@@ -407,26 +436,45 @@ struct SettingsView: View {
     connectionType = savedType
     draft = model.settings
     secret = ""
-    smbPassword = ""
     let legacy = try? NetworkShareAddress(legacyNetworkAddress)
-    if let smb = smbFinder.configuration {
-      smbAddress = smb.address.absoluteString
-      smbUsername = smb.username
-      smbWorkgroup = smb.workgroup
-      useGuest = smb.guest
-      showSMBInFinder = smbFinder.isEnabled
-    } else {
+    let selectedID = ApplicationWindows.shared.selectedSMBShareID
+    let share = smbFinder.shares.first { $0.id == selectedID } ?? smbFinder.shares.first
+    selectSavedSMB(id: share?.id)
+    if share == nil {
       smbAddress =
         legacySMBAddress.isEmpty && legacy?.shareProtocol == .smb
         ? legacyNetworkAddress : legacySMBAddress
-      smbUsername = ""
-      smbWorkgroup = ""
       useGuest = legacySMBGuest
-      showSMBInFinder = true
     }
     nfsAddress =
       savedNFSAddress.isEmpty && legacy?.shareProtocol == .nfs
       ? legacyNetworkAddress : savedNFSAddress
+  }
+
+  private func selectSavedSMB(id: String?) {
+    let share = smbFinder.shares.first { $0.id == id }
+    let configuration = share?.configuration
+    smbDraftID = share?.id
+    smbAddress = configuration?.address.absoluteString ?? ""
+    smbUsername = configuration?.username ?? ""
+    smbWorkgroup = configuration?.workgroup ?? ""
+    smbPassword = ""
+    useGuest = configuration?.guest ?? false
+    showSMBInFinder = share?.showInFinder ?? true
+    resetShareList()
+  }
+
+  private func removeSMB(id: String) {
+    saving = true
+    Task {
+      defer { saving = false }
+      do {
+        try await smbFinder.remove(id: id)
+        selectSavedSMB(id: smbFinder.shares.first?.id)
+      } catch {
+        message = Feedback(text: UploadViewModel.userMessage(for: error), succeeded: false)
+      }
+    }
   }
 
   private func resetShareList() {
@@ -450,7 +498,7 @@ struct SettingsView: View {
     let r2Secret = secret
     let smb = (
       address: smbAddress, username: smbUsername, workgroup: smbWorkgroup,
-      guest: useGuest, password: smbPassword, showInFinder: showSMBInFinder
+      guest: useGuest, password: smbPassword, showInFinder: showSMBInFinder, previousID: smbDraftID
     )
     let nfs = nfsAddress
     saving = true
@@ -464,6 +512,7 @@ struct SettingsView: View {
           secret = ""
           draft = model.settings
           savedType = .r2
+          ApplicationWindows.shared.destination = .r2
           message = Feedback(text: "保存しました。", succeeded: true)
         case .smb:
           let endpoint = try NetworkShareAddress(smb.address, using: .smb)
@@ -477,20 +526,13 @@ struct SettingsView: View {
           let candidate = try SMBConfiguration(
             smb.address, username: smb.username, workgroup: smb.workgroup, guest: smb.guest)
           try await smbFinder.save(
-            candidate, password: smb.password, showInFinder: smb.showInFinder)
+            candidate, password: smb.password, showInFinder: smb.showInFinder,
+            replacing: smb.previousID)
           smbPassword = ""
+          smbDraftID = candidate.domainID
           savedType = .smb
-          if smb.showInFinder {
-            do {
-              try await smbFinder.openInFinder()
-              message = Feedback(text: "共有を Finder で開きました。", succeeded: true)
-            } catch {
-              message = Feedback(
-                text: "設定を保存しました。\(error.localizedDescription)", succeeded: false)
-            }
-          } else {
-            message = Feedback(text: "SMB の接続設定を保存しました。", succeeded: true)
-          }
+          message = Feedback(text: "SMB の接続設定を保存しました。", succeeded: true)
+          ApplicationWindows.shared.showMain(destination: .smb(candidate.domainID))
         case .nfs:
           try await saveNFS(nfs)
         }

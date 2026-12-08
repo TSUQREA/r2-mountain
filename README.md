@@ -141,9 +141,9 @@ Debug builds use File Provider's Testing Mode, so you don't need to turn on the 
 
 Open **接続設定** (Connection Settings) and choose **SMB** or **NFS 4.1**. Enter an address such as `smb://nas.local/share` or `nfs://nas.local/export`.
 
-For SMB, enter the credentials. If you entered only a server address, choose **共有一覧を取得** (List Shares) and select a share. Turn on **Finder に表示** (Show in Finder), then choose **保存して Finder で開く** (Save and Open in Finder). The share opens in Finder and appears under Locations. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access.
+For SMB, enter the credentials. If you entered only a server address, choose **共有一覧を取得** (List Shares) and select a share. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access, then choose **保存して一覧を開く** (Save and Open File List) to browse files in R2 Mountain.
 
-You can also select the saved share under **共有** (Shares) in the R2 Mountain sidebar and choose **Finder で開く** (Open in Finder) to view its files.
+To add another share, select **共有を追加…** (Add Share) from **保存済みの共有** (Saved Shares). You can browse any saved share from the sidebar or menu bar. Shares with **Finder に表示** (Show in Finder) enabled are also registered under Locations in Finder.
 
 Use Finder's **Keep Downloaded** for files or folders you need offline. Downloaded files remain available when disconnected, and edits sync when the NAS is reachable again. If the server's version has changed, the provider reports a sync error and keeps the local edits.
 

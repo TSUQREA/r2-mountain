@@ -3,137 +3,236 @@ import FileProvider
 import MountainCore
 import os
 
-/// Manages the SMB share independently of the existing R2 domain.
+/// Manages saved SMB shares independently of the R2 domain.
 @MainActor
 final class SMBFinderDomains: ObservableObject {
+  struct Share: Identifiable, Codable, Equatable, Sendable {
+    let configuration: SMBConfiguration
+    let showInFinder: Bool
+
+    var id: String { configuration.domainID }
+  }
+
   static let shared = SMBFinderDomains()
 
-  @Published private(set) var configuration: SMBConfiguration?
-  @Published private(set) var isEnabled: Bool
-  @Published private(set) var status: FinderStatus = .off
+  @Published private(set) var shares: [Share]
+  @Published private var statuses: [String: FinderStatus] = [:]
 
-  private static let configurationKey = "smb.finder.configuration"
-  private static let enabledKey = "smb.finder.enabled"
+  private static let sharesKey = "smb.finder.shares"
+  private static let legacyConfigurationKey = "smb.finder.configuration"
+  private static let legacyEnabledKey = "smb.finder.enabled"
   private let log = Logger(subsystem: "run.kan.s3mountain", category: "smb-finder")
   private var isSaving = false
+  private var refreshGeneration = 0
   private var polling: Task<Void, Never>?
 
   private init() {
     let defaults = UserDefaults.standard
-    let stored = defaults.data(forKey: Self.configurationKey).flatMap {
-      try? JSONDecoder().decode(SMBConfiguration.self, from: $0)
+    let decoder = JSONDecoder()
+    if let data = defaults.data(forKey: Self.sharesKey),
+      let saved = try? decoder.decode([Share].self, from: data)
+    {
+      var seen: Set<String> = []
+      shares = saved.filter { seen.insert($0.id).inserted }
+    } else if let data = defaults.data(forKey: Self.legacyConfigurationKey),
+      let configuration = try? decoder.decode(SMBConfiguration.self, from: data)
+    {
+      // The old domain, its downloaded files and the Keychain entry all keep their IDs.
+      shares = [
+        Share(
+          configuration: configuration, showInFinder: defaults.bool(forKey: Self.legacyEnabledKey))
+      ]
+    } else {
+      shares = []
     }
-    configuration = stored
-    isEnabled = stored != nil && defaults.bool(forKey: Self.enabledKey)
     Task { await refresh() }
   }
 
-  func save(_ candidate: SMBConfiguration, password: String, showInFinder: Bool) async throws {
-    guard !isSaving else { throw FinderError.busy }
-    isSaving = true
-    do {
-      try await apply(candidate, password: password, showInFinder: showInFinder)
-    } catch {
-      isSaving = false
-      await refresh()
-      throw error
-    }
-    isSaving = false
-    await refresh()
-    signalChanges(credentialsChanged: true)
+  func status(for id: String) -> FinderStatus {
+    guard shares.first(where: { $0.id == id })?.showInFinder == true else { return .off }
+    return statuses[id] ?? .enabling
   }
 
-  func refresh() async {
-    guard !isSaving else { return }
-    guard isEnabled, let configuration else {
-      status = .off
+  func save(
+    _ candidate: SMBConfiguration, password: String, showInFinder: Bool,
+    replacing previousID: String? = nil
+  ) async throws {
+    let share = Share(configuration: candidate, showInFinder: showInFinder)
+    try await changeShares {
+      let id = share.id
+      let previous = shares.first { $0.id == (previousID ?? id) }
+      if let previousID {
+        guard previous != nil else { throw FinderError.missingShare }
+        if previousID != id, shares.contains(where: { $0.id == id }) {
+          throw FinderError.duplicateShare
+        }
+      }
+      try await apply(share, password: password, replacing: previous)
+    }
+    signalChanges(for: share, credentialsChanged: true)
+  }
+
+  func remove(id: String) async throws {
+    try await changeShares {
+      guard let share = shares.first(where: { $0.id == id }) else { return }
+      let remaining = shares.filter { $0.id != id }
+      let encoded = try JSONEncoder().encode(remaining)
+      let registered = try await registeredDomains(required: share.showInFinder)
+      if let domain = registered.first(where: { $0.identifier.rawValue == id }) {
+        try await removePreservingEdits(domain)
+      }
+      persist(remaining, encoded: encoded)
+      clearSharedSettings(for: id)
+    }
+  }
+
+  private func changeShares(_ change: () async throws -> Void) async throws {
+    guard !isSaving else { throw FinderError.busy }
+    isSaving = true
+    refreshGeneration &+= 1
+    defer { isSaving = false }
+    do {
+      try await change()
+    } catch {
+      await refreshStatuses(duringSave: true)
+      throw error
+    }
+    await refreshStatuses(duringSave: true)
+  }
+
+  func refresh() async { await refreshStatuses() }
+
+  private func refreshStatuses(duringSave: Bool = false) async {
+    guard isSaving == duringSave else { return }
+    refreshGeneration &+= 1
+    let generation = refreshGeneration
+    let mounted = shares.filter(\.showInFinder)
+    guard !mounted.isEmpty else {
+      statuses = [:]
       updatePolling()
       return
     }
-    let refreshed: FinderStatus
+    let refreshed: [String: FinderStatus]
     do {
-      let domains = try await NSFileProviderManager.domains()
-      refreshed = FinderStatus(
-        enabled: true, bucket: configuration.domainID,
-        registered: domains.map {
-          FinderDomainState(id: $0.identifier.rawValue, userEnabled: $0.userEnabled)
+      let domains = try await NSFileProviderManager.domains().map {
+        FinderDomainState(id: $0.identifier.rawValue, userEnabled: $0.userEnabled)
+      }
+      refreshed = Dictionary(
+        uniqueKeysWithValues: mounted.map { share in
+          (share.id, FinderStatus(enabled: true, bucket: share.id, registered: domains))
         })
     } catch {
-      refreshed = .failed("Finder に表示できません。\(error.localizedDescription)")
+      refreshed = Dictionary(
+        uniqueKeysWithValues: mounted.map {
+          ($0.id, .failed("Finder に表示できません。\(error.localizedDescription)"))
+        })
     }
-    guard !isSaving, isEnabled, self.configuration == configuration else { return }
-    status = refreshed
+    guard refreshGeneration == generation else { return }
+    statuses = refreshed
     updatePolling()
   }
 
-  func openInFinder() async throws {
-    if status == .on(userEnabled: false) { throw FinderError.providerDisabled }
-    if case .failed(let message) = status { throw FinderError.registrationFailed(message) }
-    guard status.isAvailableInFinder, let configuration,
-      let manager = NSFileProviderManager(for: Self.domain(for: configuration))
-    else { throw FinderError.unavailable }
-    let url = try await manager.getUserVisibleURL(for: .rootContainer)
+  func openInFinder(id: String) async throws {
+    let url = try await rootURL(for: id)
     guard NSWorkspace.shared.open(url) else { throw FinderError.unavailable }
   }
 
+  func rootURL(for id: String) async throws -> URL {
+    let status = status(for: id)
+    if status == .on(userEnabled: false) { throw FinderError.providerDisabled }
+    if case .failed(let message) = status { throw FinderError.registrationFailed(message) }
+    guard status.isAvailableInFinder, let share = shares.first(where: { $0.id == id }),
+      let manager = NSFileProviderManager(for: Self.domain(for: share))
+    else { throw FinderError.unavailable }
+    return try await manager.getUserVisibleURL(for: .rootContainer)
+  }
+
+  func client(for id: String) throws -> SMBMountClient {
+    guard let share = shares.first(where: { $0.id == id }) else { throw FinderError.missingShare }
+    let configuration = share.configuration
+    let password = configuration.guest ? "" : try Self.storedPassword(for: id)
+    guard let password else { throw SMBError.authenticationFailed }
+    return SMBMountClient(configuration: configuration, password: password)
+  }
+
   private func apply(
-    _ candidate: SMBConfiguration, password: String, showInFinder: Bool
+    _ share: Share, password: String, replacing previous: Share?
   ) async throws {
-    let id = candidate.domainID
-    let previousID = configuration?.domainID
+    let candidate = share.configuration
+    let id = share.id
+    let next = updatedShares(with: share, replacing: previous?.id)
+    let encoded = try JSONEncoder().encode(next)
     let oldConfiguration = SharedSMBConfiguration.load(domainID: id)
     let oldPassword = candidate.guest ? nil : try Self.storedPassword(for: id)
     let resolved = candidate.guest ? "" : (password.isEmpty ? oldPassword ?? "" : password)
-    let encoded = try JSONEncoder().encode(candidate)
-    // An unchanged share can be removed even while the NAS is offline.
-    if showInFinder || previousID != id || oldPassword != (candidate.guest ? nil : resolved) {
+    // Turning off Finder for an unchanged share works while the NAS is offline.
+    if share.showInFinder || previous?.id != id || (!candidate.guest && oldPassword != resolved) {
       try await SMBMountClient(configuration: candidate, password: resolved).testConnection()
     }
 
-    let registered = try await NSFileProviderManager.domains()
+    let registered = try await registeredDomains(
+      required: share.showInFinder || previous?.showInFinder == true)
     let domainsToRemove = registered.filter { domain in
       let registeredID = domain.identifier.rawValue
-      return (registeredID == previousID && registeredID != id)
-        || (registeredID == id && !showInFinder)
+      if registeredID == id { return !share.showInFinder }
+      return registeredID == previous?.id
     }
-    let shouldAdd = showInFinder && !registered.contains { $0.identifier.rawValue == id }
-    let newDomain = Self.domain(for: candidate)
-    var addedNewDomain = false
+    let shouldAdd = share.showInFinder && !registered.contains { $0.identifier.rawValue == id }
+    var addedDomain: NSFileProviderDomain?
     do {
       if !candidate.guest { try Self.storePassword(resolved, for: id) }
       // The extension can start as soon as the domain is added.
       try SharedSMBConfiguration.save(candidate)
       if shouldAdd {
-        status = .enabling
+        let newDomain = Self.domain(for: share, avoiding: registered.map(\.displayName))
+        statuses[id] = .enabling
         try await NSFileProviderManager.add(newDomain)
-        addedNewDomain = true
+        addedDomain = newDomain
       }
       for domain in domainsToRemove {
         try await removePreservingEdits(domain)
       }
     } catch {
-      // Keep the new settings if the new domain could not be rolled back.
-      if addedNewDomain {
-        do { try await removePreservingEdits(newDomain) } catch {
+      if let addedDomain {
+        do { try await removePreservingEdits(addedDomain) } catch let rollbackError {
+          // The new domain is still registered. Keep it usable alongside the old share.
           log.error("Could not roll back an SMB File Provider domain.")
-          throw error
+          let retained = updatedShares(with: share, replacing: id)
+          if let data = try? JSONEncoder().encode(retained) { persist(retained, encoded: data) }
+          throw rollbackError
         }
       }
       restore(oldConfiguration, password: oldPassword, domainID: id, guest: candidate.guest)
       throw error
     }
 
-    UserDefaults.standard.set(encoded, forKey: Self.configurationKey)
-    UserDefaults.standard.set(showInFinder, forKey: Self.enabledKey)
-    configuration = candidate
-    isEnabled = showInFinder
-    if let previousID, previousID != id {
-      do {
-        try SharedSMBConfiguration.remove(domainID: previousID)
-        try SharedCredentials.deleteSMBPassword(domainID: previousID)
-      } catch {
-        log.error("Could not clear the previous SMB configuration.")
-      }
+    persist(next, encoded: encoded)
+    if let previous, previous.id != id { clearSharedSettings(for: previous.id) }
+  }
+
+  private func updatedShares(with share: Share, replacing id: String?) -> [Share] {
+    guard let index = shares.firstIndex(where: { $0.id == id }) else { return shares + [share] }
+    var updated = shares
+    updated[index] = share
+    return updated
+  }
+
+  private func persist(_ updated: [Share], encoded: Data) {
+    UserDefaults.standard.set(encoded, forKey: Self.sharesKey)
+    shares = updated
+  }
+
+  private func registeredDomains(required: Bool) async throws -> [NSFileProviderDomain] {
+    if required { return try await NSFileProviderManager.domains() }
+    return (try? await NSFileProviderManager.domains()) ?? []
+  }
+
+  private func clearSharedSettings(for id: String) {
+    do {
+      try SharedSMBConfiguration.remove(domainID: id)
+      try SharedCredentials.deleteSMBPassword(domainID: id)
+    } catch {
+      log.error("Could not clear an SMB configuration.")
     }
   }
 
@@ -184,7 +283,7 @@ final class SMBFinderDomains: ObservableObject {
   }
 
   private func updatePolling() {
-    guard status.isAvailableInFinder else {
+    guard statuses.values.contains(where: \.isAvailableInFinder) else {
       polling?.cancel()
       polling = nil
       return
@@ -193,28 +292,37 @@ final class SMBFinderDomains: ObservableObject {
     polling = Task { [weak self] in
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(90)) } catch { return }
-        await self?.probe()
+        await self?.probeActiveShares()
       }
     }
   }
 
-  private func probe() async {
-    guard !isSaving, status.isAvailableInFinder, let configuration else { return }
-    let password = configuration.guest ? "" : try? Self.storedPassword(for: configuration.domainID)
-    guard let password else { return }
-    do {
-      // A NAS can return while the Mac stays on the same LAN. NWPathMonitor won't signal that.
-      try await SMBMountClient(configuration: configuration, password: password).testConnection()
-      guard !Task.isCancelled, !isSaving, self.configuration == configuration else { return }
-      signalChanges(credentialsChanged: false)
-    } catch {
-      // File Provider retains dirty files and retries after a successful probe.
+  private func probeActiveShares() async {
+    guard !isSaving else { return }
+    // A NAS can return while the Mac stays on the same LAN. Probe each share independently.
+    await withTaskGroup(of: Share?.self) { group in
+      for share in shares where status(for: share.id).isAvailableInFinder {
+        guard let client = try? client(for: share.id) else { continue }
+        group.addTask {
+          do {
+            try await client.testConnection()
+            return share
+          } catch {
+            // File Provider retains dirty files and retries after a successful probe.
+            return nil
+          }
+        }
+      }
+      for await share in group {
+        guard let share, !Task.isCancelled, !isSaving, shares.contains(share) else { continue }
+        signalChanges(for: share, credentialsChanged: false)
+      }
     }
   }
 
-  private func signalChanges(credentialsChanged: Bool) {
-    guard status.isAvailableInFinder, let configuration,
-      let manager = NSFileProviderManager(for: Self.domain(for: configuration))
+  private func signalChanges(for share: Share, credentialsChanged: Bool) {
+    guard status(for: share.id).isAvailableInFinder,
+      let manager = NSFileProviderManager(for: Self.domain(for: share))
     else { return }
     if credentialsChanged {
       manager.signalErrorResolved(NSFileProviderError(.notAuthenticated)) { _ in }
@@ -223,10 +331,24 @@ final class SMBFinderDomains: ObservableObject {
     manager.signalEnumerator(for: .workingSet) { _ in }
   }
 
-  private static func domain(for configuration: SMBConfiguration) -> NSFileProviderDomain {
+  private static func domain(for share: Share, avoiding displayNames: [String] = [])
+    -> NSFileProviderDomain
+  {
+    let name = share.configuration.displayName
+    let used = Set(displayNames.map(normalizedDisplayName))
+    var availableName = name
+    if used.contains(normalizedDisplayName(name)) {
+      let namespacedName = "\(name) [\(share.id.dropFirst(4).prefix(8))]"
+      availableName = namespacedName
+      var ordinal = 2
+      while used.contains(normalizedDisplayName(availableName)) {
+        availableName = "\(namespacedName) \(ordinal)"
+        ordinal += 1
+      }
+    }
     let domain = NSFileProviderDomain(
-      identifier: NSFileProviderDomainIdentifier(rawValue: configuration.domainID),
-      displayName: configuration.displayName)
+      identifier: NSFileProviderDomainIdentifier(rawValue: share.id),
+      displayName: availableName)
     domain.supportsSyncingTrash = false
     #if DEBUG
       domain.testingModes = [.alwaysEnabled]
@@ -234,8 +356,16 @@ final class SMBFinderDomains: ObservableObject {
     return domain
   }
 
+  private static func normalizedDisplayName(_ name: String) -> String {
+    // File Provider removes whitespace from the directory names under CloudStorage.
+    name.filter { !$0.isWhitespace }.folding(
+      options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+  }
+
   private enum FinderError: LocalizedError {
     case busy
+    case missingShare
+    case duplicateShare
     case providerDisabled
     case registrationFailed(String)
     case unavailable
@@ -243,6 +373,8 @@ final class SMBFinderDomains: ObservableObject {
     var errorDescription: String? {
       switch self {
       case .busy: "SMB の設定を保存中です。"
+      case .missingShare: "この SMB 共有は保存されていません。"
+      case .duplicateShare: "この SMB 共有はすでに保存されています。"
       case .providerDisabled: "システム設定で R2 Mountain のファイルプロバイダをオンにしてください。"
       case .registrationFailed(let message): message
       case .unavailable: "SMB 共有を Finder で開けませんでした。"
