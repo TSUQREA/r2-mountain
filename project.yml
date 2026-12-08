@@ -36,6 +36,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSMultipleInstancesProhibited: true
+        NSLocalNetworkUsageDescription: R2 Mountain はローカルネットワークの SMB 共有に接続し、Finder と同期します。
         R2MountainAppGroup: $(TeamIdentifierPrefix)run.kan.s3mountain
         R2MountainKeychainGroup: $(AppIdentifierPrefix)run.kan.s3mountain.shared
     settings:

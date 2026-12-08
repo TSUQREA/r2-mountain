@@ -92,7 +92,7 @@ Cloudflare R2 を Finder のサイドバーに表示する macOS アプリです
 
 ### 1. ビルドして起動
 
-macOS 26 以降、Xcode 27（Swift 6）、[just](https://github.com/casey/just)、[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
+macOS 26 以降、Xcode 27（Swift 6.4）、[just](https://github.com/casey/just)、[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
 
 ```sh
 brew install just xcodegen
@@ -139,9 +139,13 @@ Debug ビルドは File Provider の Testing Mode を使うため、システム
 
 ### NAS に接続する
 
-「接続設定」の「接続方式」で「SMB」または「NFS 4.1」を選びます。サーバーアドレスを入力して「保存して接続」を押すと、接続した共有を Finder で操作できます。SMB には `smb://nas.local/share`、NFS 4.1 には `nfs://nas.local/export` と入力できます。
+「接続設定」の「接続方式」で「SMB」または「NFS 4.1」を選びます。SMB には `smb://nas.local/share`、NFS 4.1 には `nfs://nas.local/export` と入力できます。
 
-SMB で認証が必要な場合は macOS の画面が出ます。サーバーがゲストを許可している場合は「ゲストで接続」を選べます。NFS はバージョン 4.1 を指定して接続し、マウント後に実際のバージョンを確認します。接続に成功したアドレスは方式ごとに保存します。
+SMB の共有名、ユーザー名、パスワードを入力して「Finder に表示」を有効にし、保存します。ゲスト共有の場合は「ゲストで接続」を選びます。共有は Finder の「場所」に R2 とは別に表示されます。
+
+オフラインで使うファイルやフォルダは、Finder の「ダウンロード済みを保持」で Mac に残せます。取得済みのファイルは接続が切れても利用でき、編集内容は NAS に再接続したときに同期されます。サーバー側でも変更されている場合は同期エラーを表示し、ローカルの編集内容を残します。
+
+NFS は「保存して接続」を押すと Finder で開きます。アプリはマウント後にバージョン 4.1 で接続できたことを確認します。
 
 ## ⌨️ ウィンドウのキーボード操作
 

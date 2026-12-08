@@ -3,15 +3,13 @@ import MountainCore
 import NetFS
 
 enum NetworkShareMount {
-  static func mount(_ share: NetworkShareAddress, asGuest: Bool = false) async throws -> URL {
-    try await Task.detached(priority: .userInitiated) {
-      var options: [String: Any] = ["UIOption": "AllowUI"]
-      if share.shareProtocol == .smb && asGuest {
-        options["UIOption"] = "NoUI"
-        options["Guest"] = true
-        options["ForceNewSession"] = true
-      }
-      let openOptions = CFDictionaryCreateMutableCopy(nil, 0, options as CFDictionary)
+  static func mount(_ share: NetworkShareAddress) async throws -> URL {
+    guard let sourceName = share.nfsSourceName else {
+      throw NetworkShareAddress.AddressError.protocolMismatch
+    }
+    return try await Task.detached(priority: .userInitiated) {
+      let openOptions = CFDictionaryCreateMutableCopy(
+        nil, 0, ["UIOption": "AllowUI"] as CFDictionary)
       var paths: Unmanaged<CFArray>?
       let status = NetFSMountURLSync(
         share.mountURL as CFURL, nil, nil, nil, openOptions, nil, &paths)
@@ -20,14 +18,8 @@ enum NetworkShareMount {
       if status == -128 { throw CancellationError() }
       guard status == 0 || status == EEXIST else { throw MountError.mountFailed(status) }
       let reportedPath = mountPaths?.first(where: { $0.hasPrefix("/") })
-      let path: String
-      if let sourceName = share.nfsSourceName {
-        path = try resolveNFSMount(
-          at: reportedPath, sourceName: sourceName, expectedPort: share.address.port ?? 2049)
-      } else {
-        guard let reportedPath else { throw MountError.missingMountPoint }
-        path = reportedPath
-      }
+      let path = try resolveNFSMount(
+        at: reportedPath, sourceName: sourceName, expectedPort: share.address.port ?? 2049)
       return URL(fileURLWithPath: path, isDirectory: true)
     }.value
   }
@@ -61,7 +53,6 @@ enum NetworkShareMount {
 
   private enum MountError: LocalizedError {
     case mountFailed(Int32)
-    case missingMountPoint
     case unknownNFSVersion
     case unexpectedNFSVersion(String)
     case unexpectedNFSPort(Int)
@@ -70,8 +61,6 @@ enum NetworkShareMount {
       switch self {
       case .mountFailed(let code):
         "共有に接続できませんでした。サーバーのアドレス、アクセス権、ネットワークを確認してください（エラー \(code)）。"
-      case .missingMountPoint:
-        "接続先の共有を Finder で開けませんでした。"
       case .unknownNFSVersion:
         "接続した共有の NFS バージョンを確認できませんでした。"
       case .unexpectedNFSVersion(let version):

@@ -92,7 +92,7 @@ Upload to R2 from the menu bar or app window, or connect to SMB (Samba) and NFS 
 
 ### 1. Build and run
 
-You need macOS 26 or later, Xcode 27 (Swift 6), [just](https://github.com/casey/just), and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+You need macOS 26 or later, Xcode 27 (Swift 6.4), [just](https://github.com/casey/just), and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 brew install just xcodegen
@@ -139,9 +139,13 @@ Debug builds use File Provider's Testing Mode, so you don't need to turn on the 
 
 ### Connect to a NAS
 
-Open **接続設定** (Connection Settings) and choose **SMB** or **NFS 4.1**. Enter an address such as `smb://nas.local/share` or `nfs://nas.local/export`. Choose **保存して接続** (Save and Connect) to open the share in Finder.
+Open **接続設定** (Connection Settings) and choose **SMB** or **NFS 4.1**. Enter an address such as `smb://nas.local/share` or `nfs://nas.local/export`.
 
-macOS prompts for SMB credentials when required. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access. The app requests NFS 4.1 and verifies the negotiated version after mounting. It remembers the last successful address for each protocol.
+For SMB, enter the share name and credentials, turn on **Finder に表示** (Show in Finder), and save. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access. Finder shows the SMB share as its own location next to R2.
+
+Use Finder's **Keep Downloaded** for files or folders you need offline. Downloaded files remain available when disconnected, and edits sync when the NAS is reachable again. If the server's version has changed, the provider reports a sync error and keeps the local edits.
+
+For NFS, choose **保存して接続** (Save and Connect). The app verifies that the mount negotiated version 4.1.
 
 ## ⌨️ Keyboard shortcuts in the window
 

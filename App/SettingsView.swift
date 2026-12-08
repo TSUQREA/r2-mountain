@@ -7,27 +7,24 @@ struct SettingsView: View {
     case r2
     case smb
     case nfs
-
-    var shareProtocol: NetworkShareAddress.ShareProtocol? {
-      switch self {
-      case .r2: nil
-      case .smb: .smb
-      case .nfs: .nfs
-      }
-    }
   }
 
   @ObservedObject var model: UploadViewModel
   @ObservedObject private var finder = FileProviderDomains.shared
+  @ObservedObject private var smbFinder = SMBFinderDomains.shared
   @AppStorage("connectionSettings.protocol") private var savedType: ConnectionType = .r2
   @AppStorage("networkShare.lastAddress") private var legacyNetworkAddress = ""
-  @AppStorage("networkShare.smbAddress") private var savedSMBAddress = ""
+  @AppStorage("networkShare.smbAddress") private var legacySMBAddress = ""
   @AppStorage("networkShare.nfsAddress") private var savedNFSAddress = ""
-  @AppStorage("networkShare.smbGuest") private var savedSMBGuest = false
+  @AppStorage("networkShare.smbGuest") private var legacySMBGuest = false
   @State private var connectionType: ConnectionType = .r2
   @State private var draft = SavedR2Settings.load()
   @State private var secret = ""
   @State private var smbAddress = ""
+  @State private var smbUsername = ""
+  @State private var smbWorkgroup = ""
+  @State private var smbPassword = ""
+  @State private var showSMBInFinder = true
   @State private var nfsAddress = ""
   @State private var useGuest = false
   @State private var message: Feedback?
@@ -52,6 +49,9 @@ struct SettingsView: View {
               .disabled(model.hasPendingJobs)
           }
         }
+      } else if connectionType == .smb {
+        if !useGuest { smbCredentials }
+        smbFinderSettings
       }
     }
     .formStyle(.grouped)
@@ -59,11 +59,21 @@ struct SettingsView: View {
     .frame(width: 520, height: 760)
     .onAppear(perform: loadSettings)
     .task(id: connectionType) {
-      if connectionType == .r2 { await finder.refresh() }
+      switch connectionType {
+      case .r2: await finder.refresh()
+      case .smb: await smbFinder.refresh()
+      case .nfs: break
+      }
     }
-    .onDisappear { secret = "" }
+    .onDisappear {
+      secret = ""
+      smbPassword = ""
+    }
     .onChange(of: connectionType) { message = nil }
     .onChange(of: smbAddress) { message = nil }
+    .onChange(of: smbUsername) { message = nil }
+    .onChange(of: smbWorkgroup) { message = nil }
+    .onChange(of: showSMBInFinder) { message = nil }
     .onChange(of: nfsAddress) { message = nil }
     .onChange(of: useGuest) { message = nil }
     // A test result only describes the values it was run with.
@@ -126,11 +136,58 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
         }
       case .smb:
-        Text("認証が必要な場合は macOS の画面で入力します。")
+        Text("サーバーに続けて SMB の共有名を入力してください。")
       case .nfs:
         Text("サーバーに続けて共有の公開パスを入力してください。")
       }
     }
+  }
+
+  private var smbCredentials: some View {
+    Section("認証情報") {
+      TextField("ユーザー名", text: $smbUsername)
+        .disabled(saving)
+      SecureField(
+        "パスワード", text: $smbPassword,
+        prompt: Text(isSavedSMBDestination ? "保存済み（変更するときだけ入力）" : "パスワード")
+      )
+      .disabled(saving)
+      TextField("ワークグループ", text: $smbWorkgroup, prompt: Text("省略可"))
+        .disabled(saving)
+    }
+  }
+
+  private var smbFinderSettings: some View {
+    Section {
+      Toggle("Finder に表示", isOn: $showSMBInFinder)
+        .disabled(saving)
+      if isSavedSMBDestination && showSMBInFinder == smbFinder.isEnabled {
+        LabeledContent("状態") { finderStatus(smbFinder.status, enabled: smbFinder.isEnabled) }
+        if smbFinder.status.isAvailableInFinder {
+          Button("Finder で開く", systemImage: "finder") {
+            Task {
+              do { try await smbFinder.openInFinder() } catch {
+                message = Feedback(text: UploadViewModel.userMessage(for: error), succeeded: false)
+              }
+            }
+          }
+          .disabled(saving)
+        }
+      }
+    } header: {
+      Text("Finder")
+    } footer: {
+      Text("設定を保存すると共有が Finder の「場所」に表示されます。ダウンロードしたファイルはオフラインでも利用でき、変更は再接続後に同期されます。")
+        .foregroundStyle(.secondary)
+    }
+  }
+
+  private var isSavedSMBDestination: Bool {
+    guard let current = smbFinder.configuration,
+      let candidate = try? SMBConfiguration(
+        smbAddress, username: smbUsername, workgroup: smbWorkgroup, guest: useGuest)
+    else { return false }
+    return current.domainID == candidate.domainID
   }
 
   private var r2Credentials: some View {
@@ -195,7 +252,7 @@ struct SettingsView: View {
     Section {
       Toggle("Finder に表示", isOn: finderEnabled)
         .disabled(finder.status == .enabling)
-      LabeledContent("状態") { finderStatus }
+      LabeledContent("状態") { finderStatus(finder.status, enabled: finder.isEnabled) }
       if finder.status.isAvailableInFinder {
         Button("Finder で開く", systemImage: "finder") {
           Task {
@@ -233,7 +290,7 @@ struct SettingsView: View {
         if saving {
           ProgressView().controlSize(.small)
         } else {
-          Text(connectionType == .r2 ? "保存" : "保存して接続")
+          Text(connectionType == .nfs ? "保存して接続" : "保存")
         }
       }
       .buttonStyle(.glassProminent)
@@ -250,6 +307,11 @@ struct SettingsView: View {
   private var canSave: Bool {
     guard !saving else { return false }
     if connectionType == .r2 { return !model.hasRunningTransfers && !model.isTestingConnection }
+    if connectionType == .smb && !useGuest
+      && smbUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    {
+      return false
+    }
     return !networkAddress.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
@@ -264,10 +326,10 @@ struct SettingsView: View {
     )
   }
 
-  @ViewBuilder private var finderStatus: some View {
-    switch finder.status {
+  @ViewBuilder private func finderStatus(_ status: FinderStatus, enabled: Bool) -> some View {
+    switch status {
     case .off:
-      Text(finder.isEnabled ? "接続設定を保存すると表示します" : "表示していません")
+      Text(enabled ? "接続設定を保存すると表示します" : "表示していません")
         .foregroundStyle(.secondary)
     case .enabling:
       HStack(spacing: 6) {
@@ -311,31 +373,60 @@ struct SettingsView: View {
     connectionType = savedType
     draft = model.settings
     secret = ""
+    smbPassword = ""
     let legacy = try? NetworkShareAddress(legacyNetworkAddress)
-    smbAddress =
-      savedSMBAddress.isEmpty && legacy?.shareProtocol == .smb
-      ? legacyNetworkAddress : savedSMBAddress
+    if let smb = smbFinder.configuration {
+      smbAddress = smb.address.absoluteString
+      smbUsername = smb.username
+      smbWorkgroup = smb.workgroup
+      useGuest = smb.guest
+      showSMBInFinder = smbFinder.isEnabled
+    } else {
+      smbAddress =
+        legacySMBAddress.isEmpty && legacy?.shareProtocol == .smb
+        ? legacyNetworkAddress : legacySMBAddress
+      smbUsername = ""
+      smbWorkgroup = ""
+      useGuest = legacySMBGuest
+      showSMBInFinder = true
+    }
     nfsAddress =
       savedNFSAddress.isEmpty && legacy?.shareProtocol == .nfs
       ? legacyNetworkAddress : savedNFSAddress
-    useGuest = savedSMBGuest
   }
 
   private func save() {
     guard canSave else { return }
+    let selectedType = connectionType
+    let r2Draft = normalizedDraft
+    let r2Secret = secret
+    let smb = (
+      address: smbAddress, username: smbUsername, workgroup: smbWorkgroup,
+      guest: useGuest, password: smbPassword, showInFinder: showSMBInFinder
+    )
+    let nfs = nfsAddress
     saving = true
     message = nil
     Task {
       defer { saving = false }
       do {
-        if let shareProtocol = connectionType.shareProtocol {
-          try await saveNetworkShare(using: shareProtocol)
-        } else {
-          try await model.saveSettings(normalizedDraft, secret: secret)
+        switch selectedType {
+        case .r2:
+          try await model.saveSettings(r2Draft, secret: r2Secret)
           secret = ""
           draft = model.settings
           savedType = .r2
           message = Feedback(text: "保存しました。", succeeded: true)
+        case .smb:
+          let candidate = try SMBConfiguration(
+            smb.address, username: smb.username, workgroup: smb.workgroup, guest: smb.guest)
+          try await smbFinder.save(
+            candidate, password: smb.password, showInFinder: smb.showInFinder)
+          smbPassword = ""
+          savedType = .smb
+          message = Feedback(text: "SMB の接続設定を保存しました。", succeeded: true)
+        case .nfs:
+          try await saveNFS(nfs)
         }
       } catch is CancellationError {
         // macOS authentication or share selection was dismissed.
@@ -345,20 +436,11 @@ struct SettingsView: View {
     }
   }
 
-  private func saveNetworkShare(using shareProtocol: NetworkShareAddress.ShareProtocol) async throws
-  {
-    let share = try NetworkShareAddress(networkAddress.wrappedValue, using: shareProtocol)
-    let asGuest = shareProtocol == .smb && useGuest
-    let mountPoint = try await NetworkShareMount.mount(share, asGuest: asGuest)
-    let address = share.address.absoluteString
-    if shareProtocol == .smb {
-      savedSMBAddress = address
-      savedSMBGuest = asGuest
-      savedType = .smb
-    } else {
-      savedNFSAddress = address
-      savedType = .nfs
-    }
+  private func saveNFS(_ address: String) async throws {
+    let share = try NetworkShareAddress(address, using: .nfs)
+    let mountPoint = try await NetworkShareMount.mount(share)
+    savedNFSAddress = share.address.absoluteString
+    savedType = .nfs
     let opened = NSWorkspace.shared.open(mountPoint)
     message = Feedback(
       text: opened ? "共有を Finder で開きました。" : "共有に接続しました。Finder の「場所」から開いてください。",
