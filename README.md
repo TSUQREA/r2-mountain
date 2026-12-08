@@ -7,14 +7,14 @@
 **Cloudflare R2, right in Finder.**<br>
 Drag in big files and they upload. If a transfer stops partway, it picks up where it left off.
 
-A macOS app made only for Cloudflare R2.<br>
-It shows your bucket in the Finder sidebar, and you can also upload from the menu bar and the app window.
+A macOS app that puts your Cloudflare R2 bucket in the Finder sidebar.<br>
+Upload to R2 from the menu bar or app window, or connect to SMB (Samba) and NFS 4.1 shares.
 
 <sub>The R2 dashboard can't upload large files, so I built this for my own Mac.</sub>
 
 [![macOS 26+](https://img.shields.io/badge/macOS-26%2B-15171a?logo=apple&logoColor=white)](#-getting-started)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white&labelColor=15171a)](#-architecture)
-[![Cloudflare R2 only](https://img.shields.io/badge/Cloudflare-R2%20only-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-features)
+[![Cloudflare R2](https://img.shields.io/badge/Cloudflare-R2-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-features)
 [![Finder File Provider](https://img.shields.io/badge/Finder-File%20Provider-2563eb?labelColor=15171a)](#%EF%B8%8F-finder-operations)
 [![UI Liquid Glass](https://img.shields.io/badge/UI-Liquid%20Glass-2563eb?labelColor=15171a)](#-screens)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?labelColor=15171a)](LICENSE)
@@ -92,7 +92,7 @@ It shows your bucket in the Finder sidebar, and you can also upload from the men
 
 ### 1. Build and run
 
-You need macOS 26 or later, Xcode 27 (Swift 6), [just](https://github.com/casey/just), and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+You need macOS 26 or later, Xcode 27 (Swift 6.4), [just](https://github.com/casey/just), and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 brew install just xcodegen
@@ -136,6 +136,18 @@ Automatic signing can register this Mac in your Apple Developer account. If you 
 3. **R2 Mountain** appears under Locations in the Finder sidebar (`~/Library/CloudStorage/R2Mountain-<bucket>`).
 
 Debug builds use File Provider's Testing Mode, so you don't need to turn on the extension in System Settings.
+
+### Connect to a NAS
+
+Open **接続設定** (Connection Settings) and choose **SMB** or **NFS 4.1**. Enter an address such as `smb://nas.local/share` or `nfs://nas.local/export`.
+
+For SMB, enter the credentials. If you entered only a server address, choose **共有一覧を取得** (List Shares) and select a share. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access, then choose **保存して一覧を開く** (Save and Open File List) to browse files in R2 Mountain.
+
+To add another share, select **共有を追加…** (Add Share) from **保存済みの共有** (Saved Shares). You can browse any saved share from the sidebar or menu bar. Shares with **Finder に表示** (Show in Finder) enabled are also registered under Locations in Finder.
+
+Use Finder's **Keep Downloaded** for files or folders you need offline. Downloaded files remain available when disconnected, and edits sync when the NAS is reachable again. If the server's version has changed, the provider reports a sync error and keeps the local edits.
+
+For NFS, choose **保存して接続** (Save and Connect). The app verifies that the mount negotiated version 4.1.
 
 ## ⌨️ Keyboard shortcuts in the window
 

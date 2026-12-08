@@ -28,6 +28,7 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/stage"
 ditto "$app" "$work/stage/R2 Mountain.app"
 ln -s /Applications "$work/stage/Applications"
+ditto docs/licenses "$work/stage/Third-Party Licenses"
 hdiutil create -srcfolder "$work/stage" -volname 'R2 Mountain' -format UDZO "$work/R2-Mountain.dmg"
 hdiutil verify "$work/R2-Mountain.dmg"
 mv -f "$work/R2-Mountain.dmg" "$output"

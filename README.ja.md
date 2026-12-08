@@ -9,14 +9,14 @@ Cloudflare R2 in Finder
 **Cloudflare R2 を、Finder のふつうの場所に。**<br>
 大きなファイルもドラッグするだけ。途中で止まっても続きから送ります。
 
-Cloudflare R2 専用の macOS アプリです。<br>
-バケットを Finder のサイドバーに表示し、メニューバーとウィンドウからもアップロードできます。
+Cloudflare R2 を Finder のサイドバーに表示する macOS アプリです。<br>
+メニューバーとウィンドウから R2 にアップロードでき、SMB（Samba）や NFS 4.1 の共有にも接続できます。
 
 <sub>R2 のダッシュボードでは大きなファイルを上げられないため、自分の Mac で使うために作りました。</sub>
 
 [![macOS 26+](https://img.shields.io/badge/macOS-26%2B-15171a?logo=apple&logoColor=white)](#-はじめかた)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white&labelColor=15171a)](#-構成)
-[![Cloudflare R2 専用](https://img.shields.io/badge/Cloudflare-R2%20%E5%B0%82%E7%94%A8-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-できること)
+[![Cloudflare R2](https://img.shields.io/badge/Cloudflare-R2-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-できること)
 [![Finder File Provider](https://img.shields.io/badge/Finder-File%20Provider-2563eb?labelColor=15171a)](#%EF%B8%8F-finder-での操作)
 [![UI Liquid Glass](https://img.shields.io/badge/UI-Liquid%20Glass-2563eb?labelColor=15171a)](#-画面)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?labelColor=15171a)](LICENSE)
@@ -92,7 +92,7 @@ Cloudflare R2 専用の macOS アプリです。<br>
 
 ### 1. ビルドして起動
 
-macOS 26 以降、Xcode 27（Swift 6）、[just](https://github.com/casey/just)、[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
+macOS 26 以降、Xcode 27（Swift 6.4）、[just](https://github.com/casey/just)、[XcodeGen](https://github.com/yonaskolb/XcodeGen) を使います。
 
 ```sh
 brew install just xcodegen
@@ -136,6 +136,18 @@ just run
 3. Finder のサイドバーの「場所」に **R2 Mountain** が出ます（`~/Library/CloudStorage/R2Mountain-<バケット>`）。
 
 Debug ビルドは File Provider の Testing Mode を使うため、システム設定で拡張機能をオンにする操作はいりません。
+
+### NAS に接続する
+
+「接続設定」の「接続方式」で「SMB」または「NFS 4.1」を選びます。SMB には `smb://nas.local/share`、NFS 4.1 には `nfs://nas.local/export` と入力できます。
+
+SMB の認証情報を入力し、サーバーのアドレスだけを指定した場合は「共有一覧を取得」を押して一覧から共有を選びます。ゲスト共有の場合は「ゲストで接続」を選びます。「保存して一覧を開く」を押すと、R2 Mountain にファイルとフォルダが表示されます。
+
+別の共有を追加するには、「保存済みの共有」で「共有を追加…」を選びます。各共有は R2 Mountain のサイドバーやメニューバーから開けます。「Finder に表示」をオンにした共有は、Finder の「場所」にも登録されます。
+
+オフラインで使うファイルやフォルダは、Finder の「ダウンロード済みを保持」で Mac に残せます。取得済みのファイルは接続が切れても利用でき、編集内容は NAS に再接続したときに同期されます。サーバー側でも変更されている場合は同期エラーを表示し、ローカルの編集内容を残します。
+
+NFS は「保存して接続」を押すと Finder で開きます。アプリはマウント後にバージョン 4.1 で接続できたことを確認します。
 
 ## ⌨️ ウィンドウのキーボード操作
 
