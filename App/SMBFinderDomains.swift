@@ -67,6 +67,8 @@ final class SMBFinderDomains: ObservableObject {
   }
 
   func openInFinder() async throws {
+    if status == .on(userEnabled: false) { throw FinderError.providerDisabled }
+    if case .failed(let message) = status { throw FinderError.registrationFailed(message) }
     guard status.isAvailableInFinder, let configuration,
       let manager = NSFileProviderManager(for: Self.domain(for: configuration))
     else { throw FinderError.unavailable }
@@ -234,11 +236,15 @@ final class SMBFinderDomains: ObservableObject {
 
   private enum FinderError: LocalizedError {
     case busy
+    case providerDisabled
+    case registrationFailed(String)
     case unavailable
 
     var errorDescription: String? {
       switch self {
       case .busy: "SMB の設定を保存中です。"
+      case .providerDisabled: "システム設定で R2 Mountain のファイルプロバイダをオンにしてください。"
+      case .registrationFailed(let message): message
       case .unavailable: "SMB 共有を Finder で開けませんでした。"
       }
     }

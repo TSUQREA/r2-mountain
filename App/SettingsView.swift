@@ -321,7 +321,12 @@ struct SettingsView: View {
     switch connectionType {
     case .r2: "保存"
     case .nfs: "保存して接続"
-    case .smb: isSMBServerWithoutShare ? "共有一覧を取得" : "保存"
+    case .smb:
+      if isSMBServerWithoutShare {
+        "共有一覧を取得"
+      } else {
+        showSMBInFinder ? "保存して Finder で開く" : "保存"
+      }
     }
   }
 
@@ -473,7 +478,17 @@ struct SettingsView: View {
             candidate, password: smb.password, showInFinder: smb.showInFinder)
           smbPassword = ""
           savedType = .smb
-          message = Feedback(text: "SMB の接続設定を保存しました。", succeeded: true)
+          if smb.showInFinder {
+            do {
+              try await smbFinder.openInFinder()
+              message = Feedback(text: "共有を Finder で開きました。", succeeded: true)
+            } catch {
+              message = Feedback(
+                text: "設定を保存しました。\(error.localizedDescription)", succeeded: false)
+            }
+          } else {
+            message = Feedback(text: "SMB の接続設定を保存しました。", succeeded: true)
+          }
         case .nfs:
           try await saveNFS(nfs)
         }
