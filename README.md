@@ -7,14 +7,14 @@
 **Cloudflare R2, right in Finder.**<br>
 Drag in big files and they upload. If a transfer stops partway, it picks up where it left off.
 
-A macOS app made only for Cloudflare R2.<br>
-It shows your bucket in the Finder sidebar, and you can also upload from the menu bar and the app window.
+A macOS app that puts your Cloudflare R2 bucket in the Finder sidebar.<br>
+Upload to R2 from the menu bar or app window, or connect to SMB (Samba) and NFS 4.1 shares.
 
 <sub>The R2 dashboard can't upload large files, so I built this for my own Mac.</sub>
 
 [![macOS 26+](https://img.shields.io/badge/macOS-26%2B-15171a?logo=apple&logoColor=white)](#-getting-started)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white&labelColor=15171a)](#-architecture)
-[![Cloudflare R2 only](https://img.shields.io/badge/Cloudflare-R2%20only-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-features)
+[![Cloudflare R2](https://img.shields.io/badge/Cloudflare-R2-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-features)
 [![Finder File Provider](https://img.shields.io/badge/Finder-File%20Provider-2563eb?labelColor=15171a)](#%EF%B8%8F-finder-operations)
 [![UI Liquid Glass](https://img.shields.io/badge/UI-Liquid%20Glass-2563eb?labelColor=15171a)](#-screens)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?labelColor=15171a)](LICENSE)
@@ -136,6 +136,12 @@ Automatic signing can register this Mac in your Apple Developer account. If you 
 3. **R2 Mountain** appears under Locations in the Finder sidebar (`~/Library/CloudStorage/R2Mountain-<bucket>`).
 
 Debug builds use File Provider's Testing Mode, so you don't need to turn on the extension in System Settings.
+
+### Connect to a NAS
+
+Choose **NAS に接続…** (Connect to NAS) in the sidebar or the menu bar. Enter an address such as `smb://nas.local/share` for SMB or `nfs://nas.local/export` for NFS 4.1. Choose **接続して Finder で開く** (Connect and Open in Finder) to work with the share in Finder.
+
+macOS prompts for SMB credentials when required. Choose **ゲストで接続** (Connect as Guest) if the server permits guest access. The app requests NFS 4.1 and verifies the negotiated version after mounting. It remembers the last address that connected successfully.
 
 ## ⌨️ Keyboard shortcuts in the window
 

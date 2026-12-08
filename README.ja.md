@@ -9,14 +9,14 @@ Cloudflare R2 in Finder
 **Cloudflare R2 を、Finder のふつうの場所に。**<br>
 大きなファイルもドラッグするだけ。途中で止まっても続きから送ります。
 
-Cloudflare R2 専用の macOS アプリです。<br>
-バケットを Finder のサイドバーに表示し、メニューバーとウィンドウからもアップロードできます。
+Cloudflare R2 を Finder のサイドバーに表示する macOS アプリです。<br>
+メニューバーとウィンドウから R2 にアップロードでき、SMB（Samba）や NFS 4.1 の共有にも接続できます。
 
 <sub>R2 のダッシュボードでは大きなファイルを上げられないため、自分の Mac で使うために作りました。</sub>
 
 [![macOS 26+](https://img.shields.io/badge/macOS-26%2B-15171a?logo=apple&logoColor=white)](#-はじめかた)
 [![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white&labelColor=15171a)](#-構成)
-[![Cloudflare R2 専用](https://img.shields.io/badge/Cloudflare-R2%20%E5%B0%82%E7%94%A8-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-できること)
+[![Cloudflare R2](https://img.shields.io/badge/Cloudflare-R2-F38020?logo=cloudflare&logoColor=white&labelColor=15171a)](#-できること)
 [![Finder File Provider](https://img.shields.io/badge/Finder-File%20Provider-2563eb?labelColor=15171a)](#%EF%B8%8F-finder-での操作)
 [![UI Liquid Glass](https://img.shields.io/badge/UI-Liquid%20Glass-2563eb?labelColor=15171a)](#-画面)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?labelColor=15171a)](LICENSE)
@@ -136,6 +136,12 @@ just run
 3. Finder のサイドバーの「場所」に **R2 Mountain** が出ます（`~/Library/CloudStorage/R2Mountain-<バケット>`）。
 
 Debug ビルドは File Provider の Testing Mode を使うため、システム設定で拡張機能をオンにする操作はいりません。
+
+### NAS に接続する
+
+サイドバーまたはメニューバーから「NAS に接続…」を選び、SMB は `smb://nas.local/share`、NFS 4.1 は `nfs://nas.local/export` の形式で入力します。「接続して Finder で開く」を押すと、接続した共有を Finder で操作できます。
+
+SMB で認証が必要な場合は macOS の画面が出ます。サーバーがゲストを許可している場合は「ゲストで接続」を選べます。NFS はバージョン 4.1 を指定して接続し、マウント後に実際のバージョンを確認します。接続に成功した最後のアドレスをアプリに保存します。
 
 ## ⌨️ ウィンドウのキーボード操作
 
